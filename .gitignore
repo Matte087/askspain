@@ -1,0 +1,17 @@
+# Segreti
+.env
+
+# Vector database (rigenerabile con "python ingest.py")
+chroma_db/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# OS
+.DS_Store
+
+# Configurazione locale di Claude Code
+.claude/settings.local.json

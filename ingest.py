@@ -1,0 +1,196 @@
+"""
+ingest.py — indicizzazione dei documenti sorgente nel vector database.
+
+Flusso:
+    1. Legge i file Markdown dentro data/<categoria>/
+    2. Divide ogni documento in chunk semantici (per sezione e paragrafo,
+       non a caratteri fissi)
+    3. Genera l'embedding di ogni chunk con Voyage AI
+    4. Salva chunk + embedding + metadata in ChromaDB (persistente su disco
+       nella cartella chroma_db/)
+
+Uso:
+    python ingest.py
+
+Nota: ogni esecuzione ricrea la collection da zero, così l'indice riflette
+sempre e solo lo stato attuale di data/ (niente chunk "fantasma" di
+documenti rimossi o rinominati).
+"""
+
+import re
+from datetime import date
+
+import chromadb
+import voyageai
+from tqdm import tqdm
+
+import config
+
+
+def read_markdown_files(category_dir):
+    """Ritorna la lista dei file .md in una cartella categoria, ordinati per nome."""
+    return sorted(category_dir.glob("*.md"))
+
+
+def split_into_sections(text):
+    """
+    Divide un documento Markdown in sezioni usando le intestazioni
+    (#, ##, ###, ...) come punti di taglio naturali: sono i confini semantici
+    che l'autore del documento ha già scelto, più affidabili di un taglio a
+    lunghezza fissa.
+
+    Ritorna una lista di tuple (titolo_sezione, contenuto_sezione).
+    Il titolo è None per l'eventuale testo prima della prima intestazione.
+    """
+    header_pattern = re.compile(r"^(#{1,6})\s+(.*)$", re.MULTILINE)
+    matches = list(header_pattern.finditer(text))
+
+    if not matches:
+        # Nessuna intestazione: l'intero documento è un'unica sezione
+        stripped = text.strip()
+        return [(None, stripped)] if stripped else []
+
+    sections = []
+
+    preamble = text[: matches[0].start()].strip()
+    if preamble:
+        sections.append((None, preamble))
+
+    for i, match in enumerate(matches):
+        title = match.group(2).strip()
+        start = match.end()
+        end = matches[i + 1].start() if i + 1 < len(matches) else len(text)
+        content = text[start:end].strip()
+        if content:
+            sections.append((title, content))
+
+    return sections
+
+
+def split_into_paragraphs(text):
+    """Divide un blocco di testo in paragrafi, usando le righe vuote come separatore."""
+    paragraphs = re.split(r"\n\s*\n", text)
+    return [p.strip() for p in paragraphs if p.strip()]
+
+
+def build_chunks(title, content, max_chars=config.CHUNK_MAX_CHARS):
+    """
+    Trasforma una sezione (titolo + contenuto) in uno o più chunk pronti per
+    l'embedding.
+
+    I paragrafi vengono accorpati fino a raggiungere max_chars: questo evita
+    sia chunk troppo piccoli (poco contesto per Claude) sia troppo grandi
+    (retrieval meno preciso). Il titolo della sezione viene ripetuto in ogni
+    chunk generato, così ogni chunk resta comprensibile anche isolato dal
+    resto del documento.
+    """
+    header_prefix = f"{title}\n\n" if title else ""
+
+    if len(content) <= max_chars:
+        return [f"{header_prefix}{content}"]
+
+    chunks = []
+    current = ""
+    for paragraph in split_into_paragraphs(content):
+        candidate = f"{current}\n\n{paragraph}" if current else paragraph
+        if len(candidate) > max_chars and current:
+            chunks.append(f"{header_prefix}{current}")
+            current = paragraph
+        else:
+            current = candidate
+    if current:
+        chunks.append(f"{header_prefix}{current}")
+
+    return chunks
+
+
+def chunk_document(text):
+    """Divide un intero documento Markdown in chunk semantici (sezione -> paragrafi)."""
+    chunks = []
+    for title, content in split_into_sections(text):
+        chunks.extend(build_chunks(title, content))
+    return chunks
+
+
+def embed_chunks(chunks, voyage_client):
+    """Genera gli embedding per una lista di chunk testuali."""
+    result = voyage_client.embed(
+        texts=chunks,
+        model=config.VOYAGE_MODEL,
+        # "document": ottimizza l'embedding per testi che verranno recuperati
+        # (Voyage usa embedding leggermente diversi per query vs documenti).
+        input_type="document",
+    )
+    return result.embeddings
+
+
+def reset_collection(chroma_client):
+    """Elimina (se esiste) e ricrea la collection, per un'ingestion pulita."""
+    try:
+        chroma_client.delete_collection(config.COLLECTION_NAME)
+    except Exception:
+        pass  # la collection non esisteva ancora: nulla da eliminare
+    return chroma_client.create_collection(config.COLLECTION_NAME)
+
+
+def ingest_category(category, collection, voyage_client, today):
+    """Indicizza tutti i documenti di una categoria. Ritorna il numero di chunk salvati."""
+    category_dir = config.DATA_DIR / category
+    files = read_markdown_files(category_dir)
+
+    if not files:
+        print(f"[{category}] nessun documento trovato, salto.")
+        return 0
+
+    chunks_saved = 0
+    for file_path in tqdm(files, desc=f"[{category}]"):
+        text = file_path.read_text(encoding="utf-8")
+        chunks = chunk_document(text)
+
+        if not chunks:
+            continue
+
+        embeddings = embed_chunks(chunks, voyage_client)
+
+        ids = [f"{category}__{file_path.stem}__{i}" for i in range(len(chunks))]
+        metadatas = [
+            {
+                "categoria": category,
+                "fonte": file_path.name,
+                "data_ingestion": today,
+            }
+            for _ in chunks
+        ]
+
+        collection.add(
+            ids=ids,
+            documents=chunks,
+            embeddings=embeddings,
+            metadatas=metadatas,
+        )
+        chunks_saved += len(chunks)
+
+    return chunks_saved
+
+
+def main():
+    if not config.VOYAGE_API_KEY:
+        raise RuntimeError(
+            "VOYAGE_API_KEY non impostata. Copia .env.example in .env e compilalo."
+        )
+
+    voyage_client = voyageai.Client(api_key=config.VOYAGE_API_KEY)
+    chroma_client = chromadb.PersistentClient(path=str(config.CHROMA_DIR))
+    collection = reset_collection(chroma_client)
+
+    today = date.today().isoformat()
+    total_chunks = 0
+
+    for category in config.CATEGORIES:
+        total_chunks += ingest_category(category, collection, voyage_client, today)
+
+    print(f"\nIngestion completata: {total_chunks} chunk salvati in {config.CHROMA_DIR}")
+
+
+if __name__ == "__main__":
+    main()
