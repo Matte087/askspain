@@ -23,6 +23,14 @@ import config
 import engine
 import ingest
 
+# Limite di domande per sessione: questa è una demo pubblica, non un servizio
+# con autenticazione o quote per utente — senza un tetto, una sessione sola
+# potrebbe generare un numero illimitato di chiamate a pagamento verso
+# OpenAI. Il limite si azzera semplicemente ricaricando la pagina (nuova
+# sessione), volutamente: non serve a impedire l'uso, solo a contenere il
+# costo di un abuso involontario o di un bot.
+MAX_QUESTIONS_PER_SESSION = 10
+
 st.set_page_config(page_title="AskSpain", page_icon="🇪🇸")
 
 st.title("🇪🇸 AskSpain")
@@ -60,14 +68,34 @@ except Exception as e:
 
 if "history" not in st.session_state:
     st.session_state.history = []  # lista di tuple (role, content), stesso formato di engine.py
+if "question_count" not in st.session_state:
+    st.session_state.question_count = 0
 
 for role, content in st.session_state.history:
     with st.chat_message(role):
         st.markdown(content)
 
-question = st.chat_input("Fai una domanda su NIE, empadronamiento, fiscalità o sanità...")
+limit_reached = st.session_state.question_count >= MAX_QUESTIONS_PER_SESSION
 
-if question:
+if limit_reached:
+    st.warning(
+        f"Hai raggiunto il limite di {MAX_QUESTIONS_PER_SESSION} domande per questa "
+        "sessione (demo pubblica, il limite serve a contenere i costi delle API). "
+        "Ricarica la pagina per iniziare una nuova sessione."
+    )
+else:
+    st.caption(
+        f"Domande in questa sessione: {st.session_state.question_count}/{MAX_QUESTIONS_PER_SESSION}"
+    )
+
+question = st.chat_input(
+    "Fai una domanda su NIE, empadronamiento, fiscalità o sanità..."
+    if not limit_reached
+    else "Limite di domande raggiunto per questa sessione",
+    disabled=limit_reached,
+)
+
+if question and not limit_reached:
     with st.chat_message("user"):
         st.markdown(question)
 
@@ -88,3 +116,7 @@ if question:
 
     st.session_state.history.append(("user", question))
     st.session_state.history.append(("assistant", result["answer"]))
+    st.session_state.question_count += 1
+
+    if st.session_state.question_count >= MAX_QUESTIONS_PER_SESSION:
+        st.rerun()  # forza subito lo stato "limite raggiunto", invece di aspettare il prossimo input
