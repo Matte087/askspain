@@ -22,20 +22,20 @@ Marcare con [x] quando una skill è implementata e funzionante.
 
 ## FASE 1 — MVP RAG di base
 
-- [ ] Setup ambiente Python (venv, requirements.txt)
-- [ ] Struttura repo (data/, ingest.py, query.py, README.md)
-- [ ] 4 categorie di contenuto iniziali, definitive per l'MVP:
-      1. NIE (richiesta, rinnovo, cita previa)
-      2. Empadronamiento (iscrizione anagrafica comunale)
-      3. Fiscalità per autónomo (regime fiscale, IRPF, differenze con l'Italia)
-      4. Sanità (Tarjeta Sanitaria, Convenio Especial)
-- [ ] Chunking dei documenti (per paragrafo/sezione, non a caratteri fissi)
-- [ ] Metadata per ogni chunk (categoria, fonte, data)
-- [ ] Generazione embedding (Anthropic o Voyage embeddings)
-- [ ] Vector database (Chroma in locale, o pgvector su Supabase)
-- [ ] Script di query: ricerca top-k chunk + generazione risposta con Claude API
-- [ ] Gestione caso "non lo so" (se non trova info pertinenti, non deve inventare)
-- [ ] README con spiegazione architettura + istruzioni d'uso
+- [x] Setup ambiente Python (venv, requirements.txt)
+- [x] Struttura repo (data/, ingest.py, query.py, README.md)
+- [x] 4 categorie di contenuto iniziali, definitive per l'MVP:
+      - [x] NIE (richiesta, rinnovo, cita previa)
+      - [x] Empadronamiento (iscrizione anagrafica comunale)
+      - [x] Fiscalità per autónomo (regime fiscale, IRPF, differenze con l'Italia)
+      - [x] Sanità (Tarjeta Sanitaria, Convenio Especial)
+- [x] Chunking dei documenti (per paragrafo/sezione, non a caratteri fissi)
+- [x] Metadata per ogni chunk (categoria, fonte, data)
+- [x] Generazione embedding (OpenAI `text-embedding-3-small`)
+- [x] Vector database (Chroma in locale)
+- [x] Script di query: ricerca top-k chunk + generazione risposta con OpenAI API (`gpt-4o-mini`)
+- [x] Gestione caso "non lo so" (se non trova info pertinenti, non deve inventare)
+- [x] README con spiegazione architettura + istruzioni d'uso
 
 ## FASE 2 — Retrieval avanzato
 
@@ -43,6 +43,20 @@ Marcare con [x] quando una skill è implementata e funzionante.
 - [ ] Filtro per categoria/metadata (non cercare in sanità se la domanda è su banca)
 - [ ] Reranking dei risultati (cross-encoder o simile, per migliorare precisione)
 - [ ] Citazione delle fonti nella risposta finale
+
+**Caso reale osservato che motiva questa fase** (2026-08-05): la query
+"non lavoro e vivo in Spagna, quanto costa il convenio especial...?" falliva
+perché il chunk con l'importo esatto (in `sanita/convenio-especial-asistencia-sanitaria.md`)
+si posizionava oltre il top-8 nel retrieval puramente vettoriale, surclassato
+da più chunk del documento più generico `sistema-sanitario-e-diritti-accesso.md`
+sullo stesso argomento. Una correzione nel chunking (`ingest.py` —
+`extract_doc_title`, che aggiunge il titolo H1 del documento a ogni chunk,
+non solo il titolo di sezione) ha migliorato il ranking di quel chunk da
+16° a 12°, ma non a sufficienza per rientrare nel top-8. È un limite
+strutturale del retrieval puramente semantico su documenti brevi e densi di
+dati numerici, in presenza di documenti più verbosi sullo stesso argomento —
+esattamente il tipo di caso su cui ricerca ibrida/keyword e reranking
+dovrebbero fare la differenza rispetto ad alzare N_RESULTS all'infinito.
 
 ## FASE 3 — Conversazione e interfaccia
 
@@ -86,7 +100,7 @@ evitando risposte inventate. Include un agente AI che controlla mensilmente even
 aggiornamenti normativi e aggiorna automaticamente la base di conoscenza.
 
 **Stack tecnico:**
-Python · Claude API · Vector Database (Chroma/pgvector) · Embeddings ·
+Python · OpenAI API (gpt-4o-mini) · Vector Database (Chroma/pgvector) · Embeddings ·
 Hybrid Search & Reranking · Automazione con GitHub Actions/n8n
 
 **Skill dimostrate (sintesi):**
