@@ -1,6 +1,10 @@
-# AskSpain — dipendenze Fase 1 (MVP RAG)
+# AskSpain — dipendenze Fase 1 (MVP RAG) + Fase 2 (retrieval avanzato)
 
-openai>=1.50.0          # Chat (gpt-4o-mini) + embeddings (text-embedding-3-small)
+openai>=1.50.0           # Chat (gpt-4o-mini) + embeddings (text-embedding-3-small)
 chromadb>=0.5.0          # Vector database locale e persistente
 python-dotenv>=1.0.0     # Caricamento delle API key da .env
 tqdm>=4.66.0             # Barra di progresso durante l'ingestion
+
+# --- Fase 2: ricerca ibrida + reranking ---
+rank-bm25>=0.2.2         # Ricerca keyword (BM25) per la ricerca ibrida
+sentence-transformers>=3.0.0  # Cross-encoder locale per il reranking dei risultati

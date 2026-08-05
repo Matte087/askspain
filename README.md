@@ -36,18 +36,27 @@ data/<categoria>/*.md
 "come faccio il NIE?"
         │
         ▼
-  embedding della domanda        query.py
+  classificazione categoria      query.py + retrieval.py
+  (instrada verso nie/empadronamiento/
+   fiscalita_autonomo/sanita, o nessuna
+   se ambigua — nessun filtro in quel caso)
         │
         ▼
-  ricerca dei chunk più simili
-  in ChromaDB (top 5)
+  ricerca ibrida: vettoriale (OpenAI)
+  + keyword (BM25), fuse con
+  Reciprocal Rank Fusion
+        │
+        ▼
+  reranking con cross-encoder locale
+  multilingue (mmarco-mMiniLMv2)
         │
         ▼
   prompt a gpt-4o-mini con SOLO
-  i chunk recuperati come contesto
+  i chunk selezionati come contesto
         │
         ▼
-  risposta + elenco delle fonti usate
+  risposta con citazioni inline
+  [Documento N] + elenco fonti usate
 ```
 
 Punti chiave:
@@ -61,8 +70,14 @@ Punti chiave:
   rispondere solo sulla base dei chunk recuperati e a dichiarare esplicitamente
   quando l'informazione non è sufficiente, invece di completarla con conoscenza
   generale.
-- **Fonti sempre citate**: ogni risposta è accompagnata dall'elenco dei documenti
-  effettivamente usati per generarla.
+- **Fonti sempre citate**: il modello cita `[Documento N]` accanto a ogni
+  affermazione nel testo della risposta, oltre all'elenco dei documenti
+  effettivamente usati stampato in fondo.
+- **Retrieval ibrido e filtrato** (Fase 2): la domanda viene prima instradata
+  verso la categoria più pertinente, se riconoscibile; la ricerca combina poi
+  similarità vettoriale e keyword matching (BM25) via Reciprocal Rank Fusion,
+  e un cross-encoder locale multilingue riordina i candidati prima di
+  passarli al modello — vedi `retrieval.py`.
 
 ## Stack tecnico
 
@@ -72,6 +87,8 @@ Punti chiave:
 | LLM                 | OpenAI API (`gpt-4o-mini`)      | Generazione della risposta finale, buon rapporto qualità/costo |
 | Embeddings          | OpenAI (`text-embedding-3-small`) | Stesso provider del LLM, un solo servizio/chiave da gestire per l'intero progetto |
 | Vector database     | ChromaDB (locale, persistente)  | Semplice da eseguire in locale, nessuna infrastruttura esterna richiesta per l'MVP |
+| Ricerca keyword     | BM25 (`rank-bm25`)              | Ricerca ibrida: cattura termini esatti (NIE, TIE, Modelo 130) che l'embedding può diluire |
+| Reranking           | Cross-encoder locale multilingue (`mmarco-mMiniLMv2-L12-H384-v1`) | Valuta (domanda, chunk) congiuntamente per un pool ristretto di candidati; la variante multilingue è necessaria per query in italiano su documenti italiano/spagnolo |
 | Gestione secrets    | `python-dotenv` + `.env`        | Le chiavi API non finiscono mai nel codice o nel repo |
 
 ## Setup ed esecuzione in locale
@@ -136,8 +153,9 @@ python query.py "come faccio il NIE?"
 Il sistema stampa la risposta del modello, basata solo sui documenti recuperati,
 seguita dall'elenco delle fonti usate.
 
-## Limitazioni note (Fase 1)
+## Limitazioni note
 
-Questo è deliberatamente un MVP. Non include ancora: ricerca ibrida/reranking,
-interfaccia web, aggiornamento automatico delle fonti, o un sistema di valutazione
-(eval) delle risposte — tutte previste in fasi successive del progetto.
+Il retrieval ibrido con filtro categoria e reranking (Fase 2) è implementato.
+Non include ancora: conversazione multi-turno, interfaccia web, aggiornamento
+automatico delle fonti, o un sistema di valutazione (eval) delle risposte —
+previsti nelle fasi successive del progetto (vedi `SKILLS_ROADMAP.md`).
