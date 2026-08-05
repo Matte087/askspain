@@ -1,13 +1,16 @@
 """
 query.py — interrogazione del sistema RAG da linea di comando.
 
-Flusso:
+Flusso (Fase 2 — retrieval avanzato, vedi retrieval.py):
     1. Prende una domanda da linea di comando
-    2. Genera l'embedding della domanda con OpenAI (text-embedding-3-small)
-    3. Recupera i chunk più simili da ChromaDB
-    4. Chiede al modello (gpt-4o-mini) di rispondere SOLO sulla base di quei
-       chunk, senza inventare informazioni
-    5. Stampa la risposta e, sotto, le fonti usate
+    2. Classifica la domanda in una categoria (se riconoscibile), per
+       filtrare il rumore nel retrieval
+    3. Ricerca ibrida: vettoriale (OpenAI text-embedding-3-small) + keyword
+       (BM25), fuse con Reciprocal Rank Fusion
+    4. Reranking dei candidati con un cross-encoder locale
+    5. Chiede al modello (gpt-4o-mini) di rispondere SOLO sulla base dei
+       chunk selezionati, citando la fonte usata per ogni affermazione
+    6. Stampa la risposta e, sotto, le fonti usate
 
 Uso:
     python query.py "come faccio il NIE?"
@@ -19,11 +22,14 @@ import chromadb
 from openai import OpenAI
 
 import config
+import retrieval
 
 
 # Regole esplicite anti-allucinazione: il vincolo più importante dell'intero
 # sistema. Il modello deve rispondere solo dal contesto recuperato e
-# dichiarare apertamente quando l'informazione manca.
+# dichiarare apertamente quando l'informazione manca. Richiediamo inoltre
+# una citazione inline per ogni affermazione, non solo l'elenco fonti finale:
+# rende più facile per l'utente verificare da dove viene ogni singola frase.
 SYSTEM_PROMPT = """Sei l'assistente di AskSpain, un sistema che aiuta italiani \
 trasferiti in Spagna con procedure burocratiche (NIE, empadronamiento, fiscalità \
 per autónomo, sanità).
@@ -33,6 +39,8 @@ Regole tassative:
 - Non inventare mai procedure, numeri, requisiti o scadenze non presenti nel contesto.
 - Se il contesto non contiene informazioni sufficienti per rispondere (anche solo in \
 parte), dillo esplicitamente invece di provare a colmare le lacune con conoscenza generale.
+- Dopo ogni affermazione tratta dal contesto, cita tra parentesi quadre il documento da \
+cui proviene, nel formato [Documento N], usando la numerazione indicata nel contesto.
 - Rispondi in italiano, in modo chiaro e diretto.
 """
 
@@ -46,38 +54,29 @@ def embed_question(question, openai_client):
     return response.data[0].embedding
 
 
-def retrieve_chunks(question_embedding, collection, n_results=config.N_RESULTS):
-    """Recupera i chunk più simili alla domanda dal vector database."""
-    results = collection.query(
-        query_embeddings=[question_embedding],
-        n_results=n_results,
-    )
-    documents = results["documents"][0]
-    metadatas = results["metadatas"][0]
-    return list(zip(documents, metadatas))
-
-
 def build_user_prompt(question, retrieved_chunks):
     """Costruisce il prompt per il modello, includendo i chunk recuperati come contesto."""
     context_blocks = [
         f"[Documento {i} — categoria: {metadata['categoria']}, fonte: {metadata['fonte']}]\n"
         f"{document}"
-        for i, (document, metadata) in enumerate(retrieved_chunks, start=1)
+        for i, (_id, document, metadata) in enumerate(retrieved_chunks, start=1)
     ]
     context = "\n\n---\n\n".join(context_blocks)
 
     return (
         f"CONTESTO:\n{context}\n\n"
         f"DOMANDA DELL'UTENTE:\n{question}\n\n"
-        "Rispondi seguendo le regole del system prompt."
+        "Rispondi seguendo le regole del system prompt, citando [Documento N] per ogni affermazione."
     )
 
 
-def print_sources(retrieved_chunks):
+def print_sources(retrieved_chunks, category):
     """Stampa l'elenco (senza duplicati) delle fonti usate per la risposta."""
-    print("\n--- Fonti ---")
+    if category:
+        print(f"\n(categoria rilevata: {category})")
+    print("--- Fonti ---")
     seen = set()
-    for _, metadata in retrieved_chunks:
+    for _id, _document, metadata in retrieved_chunks:
         source = f"{metadata['categoria']}/{metadata['fonte']}"
         if source not in seen:
             print(f"- {source}")
@@ -101,7 +100,11 @@ def answer_question(question):
         )
 
     question_embedding = embed_question(question, openai_client)
-    retrieved_chunks = retrieve_chunks(question_embedding, collection)
+    bm25_index = retrieval.build_bm25_index(collection)
+
+    retrieved_chunks, category = retrieval.hybrid_retrieve(
+        question, question_embedding, collection, bm25_index, openai_client
+    )
 
     if not retrieved_chunks:
         print("Non ho trovato documenti pertinenti nel database.")
@@ -119,7 +122,7 @@ def answer_question(question):
     answer = response.choices[0].message.content
 
     print(answer)
-    print_sources(retrieved_chunks)
+    print_sources(retrieved_chunks, category)
 
 
 def main():

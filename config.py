@@ -32,9 +32,30 @@ CATEGORIES = [
 EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "text-embedding-3-small")
 CHAT_MODEL = os.getenv("CHAT_MODEL", "gpt-4o-mini")
 
+# --- Modello di reranking (Fase 2) ---
+# Cross-encoder locale, leggero e adatto a girare su CPU: valuta la coppia
+# (domanda, chunk) invece di confrontare due embedding indipendenti, quindi
+# è più preciso della sola ricerca vettoriale ma troppo lento per essere
+# usato su tutta la collection — si applica solo al pool di candidati
+# prodotto dalla ricerca ibrida.
+#
+# NOTA: il modello "ms-marco-MiniLM" (la scelta più comune per il reranking
+# in inglese) è stato scartato dopo un test concreto: addestrato solo su
+# testo inglese, penalizzava sistematicamente i chunk italiani corretti
+# (punteggi negativi anche per contenuto pertinente). "mmarco-mMiniLMv2" è
+# la sua controparte multilingue, addestrata sullo stesso task (mMARCO) ma
+# su più lingue incluse italiano e spagnolo — necessaria qui perché le
+# domande sono in italiano e i documenti mescolano termini italiani e
+# spagnoli (NIE, empadronamiento, autónomo...).
+CROSS_ENCODER_MODEL = os.getenv(
+    "CROSS_ENCODER_MODEL", "cross-encoder/mmarco-mMiniLMv2-L12-H384-v1"
+)
+
 # --- Parametri di chunking e retrieval ---
-CHUNK_MAX_CHARS = 1500  # dimensione "morbida" massima di un chunk, in caratteri
-N_RESULTS = 8            # numero di chunk recuperati per ogni domanda
+CHUNK_MAX_CHARS = 1500     # dimensione "morbida" massima di un chunk, in caratteri
+CANDIDATE_POOL_SIZE = 20   # candidati recuperati da vettoriale+keyword prima del reranking
+N_RESULTS = 5              # chunk finali, dopo il reranking, passati al modello
+RRF_K = 60                 # costante standard per la Reciprocal Rank Fusion
 
 # --- API key ---
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")

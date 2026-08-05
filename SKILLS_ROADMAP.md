@@ -37,26 +37,32 @@ Marcare con [x] quando una skill è implementata e funzionante.
 - [x] Gestione caso "non lo so" (se non trova info pertinenti, non deve inventare)
 - [x] README con spiegazione architettura + istruzioni d'uso
 
-## FASE 2 — Retrieval avanzato
+- [x] Ricerca ibrida (vettoriale + keyword, utile per termini esatti tipo "NIE", "TIE")
+- [x] Filtro per categoria/metadata (non cercare in sanità se la domanda è su banca)
+- [x] Reranking dei risultati (cross-encoder o simile, per migliorare precisione)
+- [x] Citazione delle fonti nella risposta finale
 
-- [ ] Ricerca ibrida (vettoriale + keyword, utile per termini esatti tipo "NIE", "TIE")
-- [ ] Filtro per categoria/metadata (non cercare in sanità se la domanda è su banca)
-- [ ] Reranking dei risultati (cross-encoder o simile, per migliorare precisione)
-- [ ] Citazione delle fonti nella risposta finale
-
-**Caso reale osservato che motiva questa fase** (2026-08-05): la query
-"non lavoro e vivo in Spagna, quanto costa il convenio especial...?" falliva
-perché il chunk con l'importo esatto (in `sanita/convenio-especial-asistencia-sanitaria.md`)
-si posizionava oltre il top-8 nel retrieval puramente vettoriale, surclassato
+**Caso reale che ha motivato questa fase, e come è stato risolto** (aperto
+il 2026-08-05, risolto lo stesso giorno): la query "non lavoro e vivo in
+Spagna, quanto costa il convenio especial...?" falliva perché il chunk con
+l'importo esatto (in `sanita/convenio-especial-asistencia-sanitaria.md`) si
+posizionava oltre il top-8 nel retrieval puramente vettoriale, surclassato
 da più chunk del documento più generico `sistema-sanitario-e-diritti-accesso.md`
-sullo stesso argomento. Una correzione nel chunking (`ingest.py` —
-`extract_doc_title`, che aggiunge il titolo H1 del documento a ogni chunk,
-non solo il titolo di sezione) ha migliorato il ranking di quel chunk da
-16° a 12°, ma non a sufficienza per rientrare nel top-8. È un limite
-strutturale del retrieval puramente semantico su documenti brevi e densi di
-dati numerici, in presenza di documenti più verbosi sullo stesso argomento —
-esattamente il tipo di caso su cui ricerca ibrida/keyword e reranking
-dovrebbero fare la differenza rispetto ad alzare N_RESULTS all'infinito.
+sullo stesso argomento. Un primo fix nel chunking (`ingest.py` —
+`extract_doc_title`, titolo H1 del documento aggiunto a ogni chunk) aveva
+migliorato il ranking da 16° a 12°, non a sufficienza. Implementando la
+Fase 2 (`retrieval.py`) il caso si è risolto — con una sorpresa: il primo
+cross-encoder scelto (`ms-marco-MiniLM-L-6-v2`, inglese) *peggiorava* le
+cose, penalizzando con punteggi negativi anche i chunk italiani corretti
+(il chunk giusto passava dal 14° al 15° posto dopo il reranking). Causa:
+è addestrato solo su testo inglese, quindi fuori dominio su query/documenti
+in italiano. Sostituendolo con `mmarco-mMiniLMv2-L12-H384-v1` (la sua
+variante multilingue, stesso task ma addestrata anche su italiano e
+spagnolo) il chunk corretto è salito al 3° posto e la query ora risponde
+correttamente. **Lezione**: un cross-encoder monolingua su un corpus
+multilingue non è solo "meno efficace", può essere attivamente dannoso —
+verificare sempre la lingua di addestramento del modello di reranking
+rispetto al proprio corpus, non solo la sua reputazione generale.
 
 ## FASE 3 — Conversazione e interfaccia
 
