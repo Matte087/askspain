@@ -28,14 +28,13 @@ CATEGORIES = [
     "sanita",
 ]
 
-# --- Modelli (override possibile da .env, vedi .env.example) ---
-VOYAGE_MODEL = os.getenv("VOYAGE_MODEL", "voyage-multilingual-2")
-ANTHROPIC_MODEL = os.getenv("ANTHROPIC_MODEL", "claude-sonnet-5")
+# --- Modelli OpenAI (override possibile da .env, vedi .env.example) ---
+EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "text-embedding-3-small")
+CHAT_MODEL = os.getenv("CHAT_MODEL", "gpt-4o-mini")
 
 # --- Parametri di chunking e retrieval ---
 CHUNK_MAX_CHARS = 1500  # dimensione "morbida" massima di un chunk, in caratteri
-N_RESULTS = 5            # numero di chunk recuperati per ogni domanda
+N_RESULTS = 8            # numero di chunk recuperati per ogni domanda
 
-# --- API keys ---
-ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY")
-VOYAGE_API_KEY = os.getenv("VOYAGE_API_KEY")
+# --- API key ---
+OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")

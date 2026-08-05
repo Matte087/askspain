@@ -26,7 +26,7 @@ data/<categoria>/*.md
   (per sezione/paragrafo)
         │
         ▼
-  embedding (Voyage AI)
+  embedding (OpenAI text-embedding-3-small)
         │
         ▼
   ChromaDB (chroma_db/)  ◄── persistente su disco
@@ -43,7 +43,7 @@ data/<categoria>/*.md
   in ChromaDB (top 5)
         │
         ▼
-  prompt a Claude con SOLO
+  prompt a gpt-4o-mini con SOLO
   i chunk recuperati come contesto
         │
         ▼
@@ -57,9 +57,10 @@ Punti chiave:
   caratteri fissi, per preservare il significato di ogni chunk.
 - **Metadata su ogni chunk**: `categoria`, `fonte` (nome del file originale) e
   `data_ingestion`, per poter sempre risalire all'origine di ogni informazione.
-- **No allucinazioni per design**: il prompt di sistema istruisce Claude a rispondere
-  solo sulla base dei chunk recuperati e a dichiarare esplicitamente quando
-  l'informazione non è sufficiente, invece di completarla con conoscenza generale.
+- **No allucinazioni per design**: il prompt di sistema istruisce il modello a
+  rispondere solo sulla base dei chunk recuperati e a dichiarare esplicitamente
+  quando l'informazione non è sufficiente, invece di completarla con conoscenza
+  generale.
 - **Fonti sempre citate**: ogni risposta è accompagnata dall'elenco dei documenti
   effettivamente usati per generarla.
 
@@ -68,8 +69,8 @@ Punti chiave:
 | Componente         | Scelta                          | Perché |
 |---------------------|----------------------------------|--------|
 | Linguaggio          | Python 3.11+                    | Standard per l'AI engineering |
-| LLM                 | Claude API (`anthropic`)        | Generazione della risposta finale |
-| Embeddings          | Voyage AI (`voyage-multilingual-2`) | Partner ufficiale raccomandato da Anthropic per RAG; buona qualità su contenuti multilingua (italiano/spagnolo) |
+| LLM                 | OpenAI API (`gpt-4o-mini`)      | Generazione della risposta finale, buon rapporto qualità/costo |
+| Embeddings          | OpenAI (`text-embedding-3-small`) | Stesso provider del LLM, un solo servizio/chiave da gestire per l'intero progetto |
 | Vector database     | ChromaDB (locale, persistente)  | Semplice da eseguire in locale, nessuna infrastruttura esterna richiesta per l'MVP |
 | Gestione secrets    | `python-dotenv` + `.env`        | Le chiavi API non finiscono mai nel codice o nel repo |
 
@@ -96,11 +97,10 @@ pip install -r requirements.txt
 cp .env.example .env
 ```
 
-Poi apri `.env` e inserisci le tue chiavi:
+Poi apri `.env` e inserisci la tua chiave:
 
-- `ANTHROPIC_API_KEY` — da [console.anthropic.com](https://console.anthropic.com/)
-- `VOYAGE_API_KEY` — da [dashboard.voyageai.com](https://dashboard.voyageai.com/)
-  (Voyage AI offre un piano gratuito sufficiente per progetti di questa scala)
+- `OPENAI_API_KEY` — da [platform.openai.com/api-keys](https://platform.openai.com/api-keys)
+  (usata sia per gli embedding sia per la generazione della risposta)
 
 ### 4. Aggiungi i documenti sorgente
 
@@ -133,7 +133,7 @@ così resta sempre allineato ai file presenti.
 python query.py "come faccio il NIE?"
 ```
 
-Il sistema stampa la risposta di Claude, basata solo sui documenti recuperati,
+Il sistema stampa la risposta del modello, basata solo sui documenti recuperati,
 seguita dall'elenco delle fonti usate.
 
 ## Limitazioni note (Fase 1)

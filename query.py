@@ -3,10 +3,10 @@ query.py — interrogazione del sistema RAG da linea di comando.
 
 Flusso:
     1. Prende una domanda da linea di comando
-    2. Genera l'embedding della domanda con Voyage AI
+    2. Genera l'embedding della domanda con OpenAI (text-embedding-3-small)
     3. Recupera i chunk più simili da ChromaDB
-    4. Chiede a Claude di rispondere SOLO sulla base di quei chunk, senza
-       inventare informazioni
+    4. Chiede al modello (gpt-4o-mini) di rispondere SOLO sulla base di quei
+       chunk, senza inventare informazioni
     5. Stampa la risposta e, sotto, le fonti usate
 
 Uso:
@@ -15,9 +15,8 @@ Uso:
 
 import sys
 
-import anthropic
 import chromadb
-import voyageai
+from openai import OpenAI
 
 import config
 
@@ -38,14 +37,13 @@ parte), dillo esplicitamente invece di provare a colmare le lacune con conoscenz
 """
 
 
-def embed_question(question, voyage_client):
-    """Genera l'embedding della domanda, ottimizzato per il retrieval (query vs document)."""
-    result = voyage_client.embed(
-        texts=[question],
-        model=config.VOYAGE_MODEL,
-        input_type="query",
+def embed_question(question, openai_client):
+    """Genera l'embedding della domanda con lo stesso modello usato in ingestion."""
+    response = openai_client.embeddings.create(
+        model=config.EMBEDDING_MODEL,
+        input=[question],
     )
-    return result.embeddings[0]
+    return response.data[0].embedding
 
 
 def retrieve_chunks(question_embedding, collection, n_results=config.N_RESULTS):
@@ -60,7 +58,7 @@ def retrieve_chunks(question_embedding, collection, n_results=config.N_RESULTS):
 
 
 def build_user_prompt(question, retrieved_chunks):
-    """Costruisce il prompt per Claude, includendo i chunk recuperati come contesto."""
+    """Costruisce il prompt per il modello, includendo i chunk recuperati come contesto."""
     context_blocks = [
         f"[Documento {i} — categoria: {metadata['categoria']}, fonte: {metadata['fonte']}]\n"
         f"{document}"
@@ -87,17 +85,12 @@ def print_sources(retrieved_chunks):
 
 
 def answer_question(question):
-    if not config.VOYAGE_API_KEY:
+    if not config.OPENAI_API_KEY:
         raise RuntimeError(
-            "VOYAGE_API_KEY non impostata. Copia .env.example in .env e compilalo."
-        )
-    if not config.ANTHROPIC_API_KEY:
-        raise RuntimeError(
-            "ANTHROPIC_API_KEY non impostata. Copia .env.example in .env e compilalo."
+            "OPENAI_API_KEY non impostata. Copia .env.example in .env e compilalo."
         )
 
-    voyage_client = voyageai.Client(api_key=config.VOYAGE_API_KEY)
-    anthropic_client = anthropic.Anthropic(api_key=config.ANTHROPIC_API_KEY)
+    openai_client = OpenAI(api_key=config.OPENAI_API_KEY)
     chroma_client = chromadb.PersistentClient(path=str(config.CHROMA_DIR))
 
     try:
@@ -107,7 +100,7 @@ def answer_question(question):
             "Nessun vector database trovato. Esegui prima 'python ingest.py'."
         )
 
-    question_embedding = embed_question(question, voyage_client)
+    question_embedding = embed_question(question, openai_client)
     retrieved_chunks = retrieve_chunks(question_embedding, collection)
 
     if not retrieved_chunks:
@@ -116,13 +109,14 @@ def answer_question(question):
 
     user_prompt = build_user_prompt(question, retrieved_chunks)
 
-    response = anthropic_client.messages.create(
-        model=config.ANTHROPIC_MODEL,
-        max_tokens=1024,
-        system=SYSTEM_PROMPT,
-        messages=[{"role": "user", "content": user_prompt}],
+    response = openai_client.chat.completions.create(
+        model=config.CHAT_MODEL,
+        messages=[
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user", "content": user_prompt},
+        ],
     )
-    answer = response.content[0].text
+    answer = response.choices[0].message.content
 
     print(answer)
     print_sources(retrieved_chunks)

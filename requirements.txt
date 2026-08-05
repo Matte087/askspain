@@ -1,7 +1,6 @@
 # AskSpain — dipendenze Fase 1 (MVP RAG)
 
-anthropic>=0.40.0      # Claude API — generazione della risposta finale
-voyageai>=0.3.0        # Embeddings (raccomandato da Anthropic per RAG, multilingua)
-chromadb>=0.5.0        # Vector database locale e persistente
-python-dotenv>=1.0.0   # Caricamento delle API key da .env
-tqdm>=4.66.0           # Barra di progresso durante l'ingestion
+openai>=1.50.0          # Chat (gpt-4o-mini) + embeddings (text-embedding-3-small)
+chromadb>=0.5.0          # Vector database locale e persistente
+python-dotenv>=1.0.0     # Caricamento delle API key da .env
+tqdm>=4.66.0             # Barra di progresso durante l'ingestion

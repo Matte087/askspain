@@ -5,7 +5,7 @@ Flusso:
     1. Legge i file Markdown dentro data/<categoria>/
     2. Divide ogni documento in chunk semantici (per sezione e paragrafo,
        non a caratteri fissi)
-    3. Genera l'embedding di ogni chunk con Voyage AI
+    3. Genera l'embedding di ogni chunk con OpenAI (text-embedding-3-small)
     4. Salva chunk + embedding + metadata in ChromaDB (persistente su disco
        nella cartella chroma_db/)
 
@@ -21,7 +21,7 @@ import re
 from datetime import date
 
 import chromadb
-import voyageai
+from openai import OpenAI
 from tqdm import tqdm
 
 import config
@@ -73,13 +73,19 @@ def split_into_paragraphs(text):
     return [p.strip() for p in paragraphs if p.strip()]
 
 
+def extract_doc_title(text):
+    """Ritorna il titolo di primo livello (# Titolo) del documento, se presente."""
+    match = re.search(r"^#\s+(.+)$", text, re.MULTILINE)
+    return match.group(1).strip() if match else None
+
+
 def build_chunks(title, content, max_chars=config.CHUNK_MAX_CHARS):
     """
     Trasforma una sezione (titolo + contenuto) in uno o più chunk pronti per
     l'embedding.
 
     I paragrafi vengono accorpati fino a raggiungere max_chars: questo evita
-    sia chunk troppo piccoli (poco contesto per Claude) sia troppo grandi
+    sia chunk troppo piccoli (poco contesto per il modello) sia troppo grandi
     (retrieval meno preciso). Il titolo della sezione viene ripetuto in ogni
     chunk generato, così ogni chunk resta comprensibile anche isolato dal
     resto del documento.
@@ -105,23 +111,43 @@ def build_chunks(title, content, max_chars=config.CHUNK_MAX_CHARS):
 
 
 def chunk_document(text):
-    """Divide un intero documento Markdown in chunk semantici (sezione -> paragrafi)."""
+    """
+    Divide un intero documento Markdown in chunk semantici (sezione -> paragrafi).
+
+    Ogni chunk viene preceduto sia dal titolo del documento (H1) sia dal
+    titolo della propria sezione. Senza il titolo del documento, sezioni
+    brevi e dense di dati (es. una tabella di costi sotto "## Costo
+    mensile") rischiano di non nominare mai l'argomento generale a cui
+    appartengono, posizionandosi male nel retrieval semantico rispetto a
+    domande che citano il nome della pratica per esteso (es. "quanto costa
+    il convenio especial") invece del solo titolo della sezione.
+    """
+    doc_title = extract_doc_title(text)
     chunks = []
     for title, content in split_into_sections(text):
-        chunks.extend(build_chunks(title, content))
+        if not doc_title or title == doc_title:
+            section_title = title or doc_title
+        elif title:
+            section_title = f"{doc_title} — {title}"
+        else:
+            section_title = doc_title
+        chunks.extend(build_chunks(section_title, content))
     return chunks
 
 
-def embed_chunks(chunks, voyage_client):
-    """Genera gli embedding per una lista di chunk testuali."""
-    result = voyage_client.embed(
-        texts=chunks,
-        model=config.VOYAGE_MODEL,
-        # "document": ottimizza l'embedding per testi che verranno recuperati
-        # (Voyage usa embedding leggermente diversi per query vs documenti).
-        input_type="document",
+def embed_chunks(chunks, openai_client):
+    """
+    Genera gli embedding per una lista di chunk testuali.
+
+    A differenza di Voyage AI, i modelli di embedding OpenAI (text-embedding-3-*)
+    sono simmetrici: non serve distinguere tra embedding "query" e "documento",
+    quindi la stessa funzione viene riusata sia in ingestion sia in query.py.
+    """
+    response = openai_client.embeddings.create(
+        model=config.EMBEDDING_MODEL,
+        input=chunks,
     )
-    return result.embeddings
+    return [item.embedding for item in response.data]
 
 
 def reset_collection(chroma_client):
@@ -133,7 +159,7 @@ def reset_collection(chroma_client):
     return chroma_client.create_collection(config.COLLECTION_NAME)
 
 
-def ingest_category(category, collection, voyage_client, today):
+def ingest_category(category, collection, openai_client, today):
     """Indicizza tutti i documenti di una categoria. Ritorna il numero di chunk salvati."""
     category_dir = config.DATA_DIR / category
     files = read_markdown_files(category_dir)
@@ -150,7 +176,7 @@ def ingest_category(category, collection, voyage_client, today):
         if not chunks:
             continue
 
-        embeddings = embed_chunks(chunks, voyage_client)
+        embeddings = embed_chunks(chunks, openai_client)
 
         ids = [f"{category}__{file_path.stem}__{i}" for i in range(len(chunks))]
         metadatas = [
@@ -174,12 +200,12 @@ def ingest_category(category, collection, voyage_client, today):
 
 
 def main():
-    if not config.VOYAGE_API_KEY:
+    if not config.OPENAI_API_KEY:
         raise RuntimeError(
-            "VOYAGE_API_KEY non impostata. Copia .env.example in .env e compilalo."
+            "OPENAI_API_KEY non impostata. Copia .env.example in .env e compilalo."
         )
 
-    voyage_client = voyageai.Client(api_key=config.VOYAGE_API_KEY)
+    openai_client = OpenAI(api_key=config.OPENAI_API_KEY)
     chroma_client = chromadb.PersistentClient(path=str(config.CHROMA_DIR))
     collection = reset_collection(chroma_client)
 
@@ -187,7 +213,7 @@ def main():
     total_chunks = 0
 
     for category in config.CATEGORIES:
-        total_chunks += ingest_category(category, collection, voyage_client, today)
+        total_chunks += ingest_category(category, collection, openai_client, today)
 
     print(f"\nIngestion completata: {total_chunks} chunk salvati in {config.CHROMA_DIR}")
 
