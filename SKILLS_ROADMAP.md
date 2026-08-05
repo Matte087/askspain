@@ -70,6 +70,14 @@ rispetto al proprio corpus, non solo la sua reputazione generale.
 - [x] Interfaccia web semplice (Streamlit o Gradio)
 - [ ] (opzionale) Deploy pubblico con link demo live
 
+**Nota in preparazione al deploy**: aggiunto `RERANK_ENABLED` (env var,
+default `true`) per disattivare il cross-encoder locale senza toccare il
+codice, come fallback se il piano gratuito della piattaforma di hosting va
+in out-of-memory per via di `sentence-transformers`/PyTorch (~1-2 GB). In
+quel caso il retrieval si ferma alla ricerca ibrida fusa con RRF, senza
+reranking — verificato che i risultati restino comunque grounded e
+corretti, solo potenzialmente meno precisi sui casi limite.
+
 **Implementazione**: nuovo modulo `engine.py` che incapsula l'intera
 pipeline (riformulazione della domanda con `condense_question` per
 risolvere i riferimenti impliciti nei follow-up, poi la stessa pipeline

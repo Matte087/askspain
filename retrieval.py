@@ -178,7 +178,9 @@ def rerank(question, candidates, n):
 def hybrid_retrieve(question, question_embedding, collection, bm25_index, openai_client):
     """
     Orchestratore dell'intera pipeline di retrieval avanzato: classificazione
-    della categoria, ricerca ibrida, fusione RRF, reranking finale.
+    della categoria, ricerca ibrida, fusione RRF, reranking finale (se
+    config.RERANK_ENABLED — altrimenti ci si ferma all'ordine fuso da RRF,
+    vedi config.py per il perché di questo fallback).
 
     Ritorna una lista di (id, document, metadata) — stesso formato usato dal
     resto di query.py, così build_user_prompt e print_sources non cambiano.
@@ -192,4 +194,9 @@ def hybrid_retrieve(question, question_embedding, collection, bm25_index, openai
 
     fused = reciprocal_rank_fusion([vector_results, keyword_results])
 
-    return rerank(question, fused, config.N_RESULTS), category
+    if config.RERANK_ENABLED:
+        results = rerank(question, fused, config.N_RESULTS)
+    else:
+        results = fused[: config.N_RESULTS]
+
+    return results, category

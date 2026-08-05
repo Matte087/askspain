@@ -39,6 +39,12 @@ st.caption(
     "fiscalità per autónomo, sanità. Risponde solo sulla base di documenti verificati, "
     "citando sempre le fonti."
 )
+if not config.RERANK_ENABLED:
+    st.caption(
+        "ℹ️ Reranking disattivato in questo ambiente (RERANK_ENABLED=false) — "
+        "il retrieval usa solo ricerca ibrida vettoriale + keyword, senza il "
+        "passaggio finale di reranking con cross-encoder."
+    )
 
 if not config.OPENAI_API_KEY:
     st.error(
