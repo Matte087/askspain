@@ -8,3 +8,6 @@ tqdm>=4.66.0             # Barra di progresso durante l'ingestion
 # --- Fase 2: ricerca ibrida + reranking ---
 rank-bm25>=0.2.2         # Ricerca keyword (BM25) per la ricerca ibrida
 sentence-transformers>=3.0.0  # Cross-encoder locale per il reranking dei risultati
+
+# --- Fase 3: interfaccia web ---
+streamlit>=1.38.0        # Interfaccia di chat con memoria di conversazione
