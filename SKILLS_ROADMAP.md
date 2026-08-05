@@ -66,9 +66,19 @@ rispetto al proprio corpus, non solo la sua reputazione generale.
 
 ## FASE 3 — Conversazione e interfaccia
 
-- [ ] Gestione conversazione multi-turno (memoria di contesto tra domande)
-- [ ] Interfaccia web semplice (Streamlit o Gradio)
+- [x] Gestione conversazione multi-turno (memoria di contesto tra domande)
+- [x] Interfaccia web semplice (Streamlit o Gradio)
 - [ ] (opzionale) Deploy pubblico con link demo live
+
+**Implementazione**: nuovo modulo `engine.py` che incapsula l'intera
+pipeline (riformulazione della domanda con `condense_question` per
+risolvere i riferimenti impliciti nei follow-up, poi la stessa pipeline
+Fase 2), condiviso tra `query.py` (ora con una modalità interattiva REPL,
+oltre alla domanda singola) e `app.py` (interfaccia di chat Streamlit).
+Testato con una domanda di follow-up ("e per i pensionati?" dopo una
+domanda sulla sanità) che ha correttamente mantenuto il contesto, e con
+Playwright per verificare l'interfaccia web end-to-end in un browser reale
+(nessun errore console, risposta e citazioni renderizzate correttamente).
 
 ## FASE 4 — Agente di aggiornamento automatico
 

@@ -146,16 +146,33 @@ così resta sempre allineato ai file presenti.
 
 ### 6. Fai una domanda
 
+Da riga di comando, in due modalità:
+
 ```bash
+# Domanda singola, senza storico di conversazione
 python query.py "come faccio il NIE?"
+
+# Modalità conversazionale interattiva, con memoria tra le domande
+python query.py
 ```
 
-Il sistema stampa la risposta del modello, basata solo sui documenti recuperati,
-seguita dall'elenco delle fonti usate.
+Il sistema stampa la risposta del modello (con citazioni inline `[Documento N]`),
+la categoria rilevata e l'elenco delle fonti usate.
+
+Oppure tramite l'interfaccia web:
+
+```bash
+streamlit run app.py
+```
+
+apre una chat nel browser (`http://localhost:8501`) con la stessa pipeline e
+la stessa memoria di conversazione della modalità interattiva da riga di
+comando — entrambe richiamano la logica condivisa in `engine.py`.
 
 ## Limitazioni note
 
-Il retrieval ibrido con filtro categoria e reranking (Fase 2) è implementato.
-Non include ancora: conversazione multi-turno, interfaccia web, aggiornamento
-automatico delle fonti, o un sistema di valutazione (eval) delle risposte —
-previsti nelle fasi successive del progetto (vedi `SKILLS_ROADMAP.md`).
+Il retrieval ibrido con filtro categoria e reranking (Fase 2) e la
+conversazione multi-turno con interfaccia web (Fase 3) sono implementati.
+Non include ancora: aggiornamento automatico delle fonti, o un sistema di
+valutazione (eval) delle risposte — previsti nelle fasi successive del
+progetto (vedi `SKILLS_ROADMAP.md`).
