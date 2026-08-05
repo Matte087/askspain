@@ -51,6 +51,20 @@ CROSS_ENCODER_MODEL = os.getenv(
     "CROSS_ENCODER_MODEL", "cross-encoder/mmarco-mMiniLMv2-L12-H384-v1"
 )
 
+# Reranking disattivabile via env var: utile come fallback se il
+# cross-encoder locale (sentence-transformers + PyTorch, ~1-2 GB installati)
+# causa problemi di memoria in ambienti con RAM limitata (es. il piano
+# gratuito di una piattaforma di hosting). Se disattivato, il retrieval si
+# ferma alla fusione RRF (vettoriale + keyword): più leggero e veloce, ma
+# meno preciso. Va deciso in anticipo, non rilevato automaticamente: un
+# processo terminato per out-of-memory viene ucciso dal sistema operativo,
+# non sollevato come eccezione Python catturabile con un try/except.
+RERANK_ENABLED = os.getenv("RERANK_ENABLED", "true").strip().lower() not in (
+    "false",
+    "0",
+    "no",
+)
+
 # --- Parametri di chunking e retrieval ---
 CHUNK_MAX_CHARS = 1500     # dimensione "morbida" massima di un chunk, in caratteri
 CANDIDATE_POOL_SIZE = 20   # candidati recuperati da vettoriale+keyword prima del reranking

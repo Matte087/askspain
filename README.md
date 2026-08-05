@@ -176,3 +176,11 @@ conversazione multi-turno con interfaccia web (Fase 3) sono implementati.
 Non include ancora: aggiornamento automatico delle fonti, o un sistema di
 valutazione (eval) delle risposte — previsti nelle fasi successive del
 progetto (vedi `SKILLS_ROADMAP.md`).
+
+Il reranking con cross-encoder locale (`sentence-transformers` + PyTorch,
+~1-2 GB di dipendenze) può essere disattivato impostando `RERANK_ENABLED=false`
+in `.env`: utile come fallback in ambienti con RAM limitata (es. un piano
+di hosting gratuito), dove caricare il modello rischia un
+out-of-memory. Con il reranking disattivato il retrieval si ferma alla
+ricerca ibrida (vettoriale + keyword, fuse con Reciprocal Rank Fusion), più
+leggera ma meno precisa.
