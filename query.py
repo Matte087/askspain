@@ -18,6 +18,11 @@ import sys
 import engine
 
 
+def format_source(source):
+    """Formatta una fonte {"label": ..., "url": ...} per l'output testuale della CLI."""
+    return f"- {source['label']}: {source['url']}" if source["url"] else f"- {source['label']}"
+
+
 def print_result(result):
     print(result["answer"])
     if result["category"]:
@@ -25,7 +30,7 @@ def print_result(result):
     if result["sources"]:
         print("--- Fonti ---")
         for source in result["sources"]:
-            print(f"- {source}")
+            print(format_source(source))
 
 
 def run_single_question(question):
@@ -60,7 +65,9 @@ def run_interactive():
         if result["category"]:
             print(f"(categoria rilevata: {result['category']})")
         if result["sources"]:
-            print("Fonti: " + ", ".join(result["sources"]))
+            print("Fonti:")
+            for source in result["sources"]:
+                print(f"  {format_source(source)}")
         print()
 
         history.append(("user", question))

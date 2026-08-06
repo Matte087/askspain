@@ -8,6 +8,8 @@ CLI sia l'interfaccia Streamlit richiamano le stesse funzioni, per evitare
 di duplicare la logica di orchestrazione in due punti diversi.
 """
 
+import json
+
 import chromadb
 from openai import OpenAI
 
@@ -15,7 +17,10 @@ import config
 import retrieval
 
 
-# Stesse regole anti-allucinazione della Fase 1/2, invariate.
+# Stesse regole anti-allucinazione della Fase 1/2, con citazioni ora come
+# link Markdown alle fonti ufficiali reali (Fase 3) invece del generico
+# "[Documento N]" — vedi build_user_prompt per come le URL arrivano nel
+# contesto e ingest.py per come vengono estratte dai documenti.
 SYSTEM_PROMPT = """Sei l'assistente di AskSpain, un sistema che aiuta italiani \
 trasferiti in Spagna con procedure burocratiche (NIE, empadronamiento, fiscalità \
 per autónomo, sanità).
@@ -25,8 +30,15 @@ Regole tassative:
 - Non inventare mai procedure, numeri, requisiti o scadenze non presenti nel contesto.
 - Se il contesto non contiene informazioni sufficienti per rispondere (anche solo in \
 parte), dillo esplicitamente invece di provare a colmare le lacune con conoscenza generale.
-- Dopo ogni affermazione tratta dal contesto, cita tra parentesi quadre il documento da \
-cui proviene, nel formato [Documento N], usando la numerazione indicata nel contesto.
+- Dopo ogni affermazione tratta dal contesto, cita la fonte con un link Markdown \
+[testo descrittivo](URL), usando ESATTAMENTE una delle URL ufficiali elencate per quel \
+documento nel contesto (sezione "Fonti disponibili") — non modificarle, non abbreviarle, \
+non inventarne di nuove. Il testo del link deve nominare il modulo, l'ente o l'argomento \
+specifico a cui si riferisce l'affermazione (es. "Formulario EX-15", "Tarjeta Sanitaria \
+Individual"), mai un'etichetta generica come "Documento N" o "fonte".
+- Se per il documento da cui prendi un'informazione non è disponibile nessuna URL (viene \
+indicato esplicitamente nel contesto), cita comunque la fonte a parole, tra parentesi, \
+senza creare un link e senza inventare un indirizzo (es. "(fonte: Ley 35/2006 del IRPF)").
 - Rispondi in italiano, in modo chiaro e diretto.
 """
 
@@ -112,10 +124,34 @@ def condense_question(history, question, openai_client):
     return response.choices[0].message.content.strip()
 
 
+def parse_document_sources(metadata):
+    """
+    Decodifica la lista di fonti ufficiali di un documento dai metadata del
+    chunk (salvata come JSON da ingest.py — vedi ingest.parse_sources).
+    Ritorna [] se il campo manca o non è valido (es. chroma_db/ generato
+    prima di questa modifica: fallback silenzioso, non un errore fatale).
+    """
+    try:
+        return json.loads(metadata.get("fonti_ufficiali", "[]"))
+    except (TypeError, ValueError):
+        return []
+
+
+def format_sources_for_prompt(sources):
+    """Formatta le fonti di un documento per il blocco di contesto del prompt."""
+    if not sources:
+        return "nessuna URL disponibile per questo documento"
+    return "; ".join(
+        f"{s['label']} — {s['url']}" if s["url"] else f"{s['label']} (nessun URL disponibile)"
+        for s in sources
+    )
+
+
 def build_user_prompt(standalone_question, retrieved_chunks):
     """Costruisce il prompt per il modello, includendo i chunk recuperati come contesto."""
     context_blocks = [
-        f"[Documento {i} — categoria: {metadata['categoria']}, fonte: {metadata['fonte']}]\n"
+        f"[Documento {i} — categoria: {metadata['categoria']}, fonte: {metadata['fonte']}, "
+        f"Fonti disponibili: {format_sources_for_prompt(parse_document_sources(metadata))}]\n"
         f"{document}"
         for i, (_id, document, metadata) in enumerate(retrieved_chunks, start=1)
     ]
@@ -124,19 +160,32 @@ def build_user_prompt(standalone_question, retrieved_chunks):
     return (
         f"CONTESTO:\n{context}\n\n"
         f"DOMANDA DELL'UTENTE:\n{standalone_question}\n\n"
-        "Rispondi seguendo le regole del system prompt, citando [Documento N] per ogni affermazione."
+        "Rispondi seguendo le regole del system prompt, citando ogni affermazione con un "
+        "link Markdown alla fonte ufficiale corrispondente (o a parole se il documento non "
+        "ha nessuna URL disponibile)."
     )
 
 
 def unique_sources(retrieved_chunks):
-    """Ritorna l'elenco (senza duplicati, in ordine) delle fonti dei chunk recuperati."""
+    """
+    Ritorna l'elenco (senza duplicati, in ordine) delle fonti ufficiali dei
+    documenti recuperati, come {"label": ..., "url": ...} — usato per il
+    riepilogo fonti sotto la risposta (app.py/query.py), in aggiunta alle
+    citazioni inline che il modello inserisce nel testo.
+    """
     sources = []
     seen = set()
     for _id, _document, metadata in retrieved_chunks:
-        source = f"{metadata['categoria']}/{metadata['fonte']}"
-        if source not in seen:
-            sources.append(source)
-            seen.add(source)
+        doc_sources = parse_document_sources(metadata) or [
+            # Fallback per chunk senza "fonti_ufficiali" nei metadata
+            # (chroma_db/ generato prima di questa modifica).
+            {"label": f"{metadata['categoria']}/{metadata['fonte']}", "url": None}
+        ]
+        for source in doc_sources:
+            key = source["url"] or source["label"]
+            if key not in seen:
+                sources.append(source)
+                seen.add(key)
     return sources
 
 
