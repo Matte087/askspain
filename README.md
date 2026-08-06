@@ -55,8 +55,9 @@ data/<categoria>/*.md
   i chunk selezionati come contesto
         │
         ▼
-  risposta con citazioni inline
-  [Documento N] + elenco fonti usate
+  risposta con citazioni inline come
+  link Markdown alla fonte ufficiale +
+  elenco fonti usate
 ```
 
 Punti chiave:
@@ -64,15 +65,20 @@ Punti chiave:
 - **Chunking semantico**: i documenti Markdown vengono divisi per sezione (usando le
   intestazioni `#`/`##`/...) e, se necessario, ulteriormente per paragrafo — mai a
   caratteri fissi, per preservare il significato di ogni chunk.
-- **Metadata su ogni chunk**: `categoria`, `fonte` (nome del file originale) e
-  `data_ingestion`, per poter sempre risalire all'origine di ogni informazione.
+- **Metadata su ogni chunk**: `categoria`, `fonte` (nome del file originale),
+  `data_ingestion` e `fonti_ufficiali` (le URL della sezione "Fonti ufficiali" del
+  documento, estratte da `ingest.py`), per poter sempre risalire all'origine di
+  ogni informazione.
 - **No allucinazioni per design**: il prompt di sistema istruisce il modello a
   rispondere solo sulla base dei chunk recuperati e a dichiarare esplicitamente
   quando l'informazione non è sufficiente, invece di completarla con conoscenza
   generale.
-- **Fonti sempre citate**: il modello cita `[Documento N]` accanto a ogni
-  affermazione nel testo della risposta, oltre all'elenco dei documenti
-  effettivamente usati stampato in fondo.
+- **Fonti sempre citate con link cliccabili**: il modello cita ogni affermazione
+  con un link Markdown `[testo descrittivo](URL)` alla fonte ufficiale reale
+  (es. `[Formulario EX-15](https://...)`), non un'etichetta generica tipo
+  "Documento N" — usa sempre l'URL esatta fornita nel contesto, mai una inventata.
+  Se un documento non ha nessuna URL disponibile, la fonte viene comunque citata a
+  parole. L'elenco delle fonti usate viene inoltre stampato in fondo alla risposta.
 - **Retrieval ibrido e filtrato** (Fase 2): la domanda viene prima instradata
   verso la categoria più pertinente, se riconoscibile; la ricerca combina poi
   similarità vettoriale e keyword matching (BM25) via Reciprocal Rank Fusion,
@@ -156,8 +162,9 @@ python query.py "come faccio il NIE?"
 python query.py
 ```
 
-Il sistema stampa la risposta del modello (con citazioni inline `[Documento N]`),
-la categoria rilevata e l'elenco delle fonti usate.
+Il sistema stampa la risposta del modello (con citazioni inline come link Markdown
+alle fonti ufficiali, es. `[Formulario EX-15](https://...)`), la categoria rilevata
+e l'elenco delle fonti usate.
 
 Oppure tramite l'interfaccia web:
 

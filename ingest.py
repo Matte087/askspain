@@ -17,6 +17,7 @@ sempre e solo lo stato attuale di data/ (niente chunk "fantasma" di
 documenti rimossi o rinominati).
 """
 
+import json
 import re
 from datetime import date
 
@@ -25,6 +26,26 @@ from openai import OpenAI
 from tqdm import tqdm
 
 import config
+
+URL_RE = re.compile(r"https?://\S+")
+
+# Fallback per i bullet della sezione "Fonti ufficiali" che citano una o più
+# URL "a passaggio" nel testo, invece del formato pulito "Label: URL" (es.
+# "verificare i dettagli aggiornati su https://... e https://..."): in
+# quel caso non c'è una label esplicita da associare all'URL, quindi si usa
+# il dominio per risalire a un nome leggibile dell'ente.
+DOMAIN_LABELS = {
+    "sede.policia.gob.es": "Sede Electrónica de la Policía Nacional",
+    "www.inclusion.gob.es": "Ministerio de Inclusión, Seguridad Social y Migraciones",
+    "consmadrid.esteri.it": "Consolato Generale d'Italia a Madrid",
+    "idapadron.ine.es": "INE — normativa sul Padrón Municipal",
+    "www.zaragoza.es": "Ayuntamiento de Zaragoza",
+    "sede.agenciatributaria.gob.es": "Agencia Tributaria — Sede Electrónica",
+    "portal.seg-social.gob.es": "Seguridad Social — Portal Import@ss",
+    "www.sanidad.gob.es": "Ministerio de Sanidad",
+    "www.comitesmadrid.org": "Com.It.Es. Madrid",
+    "www.salute.gov.it": "Ministero della Salute italiano",
+}
 
 
 def read_markdown_files(category_dir):
@@ -77,6 +98,86 @@ def extract_doc_title(text):
     """Ritorna il titolo di primo livello (# Titolo) del documento, se presente."""
     match = re.search(r"^#\s+(.+)$", text, re.MULTILINE)
     return match.group(1).strip() if match else None
+
+
+def _domain_label(url):
+    """Ritorna un nome leggibile dell'ente a partire dal dominio di una URL."""
+    domain = re.sub(r"^https?://", "", url).split("/")[0]
+    return DOMAIN_LABELS.get(domain, domain)
+
+
+def extract_sources_section(text):
+    """
+    Ritorna il testo grezzo della sezione '## Fonti ufficiali' di un
+    documento (solo i bullet, senza la nota finale in corsivo "*Verificato
+    il ...*"), o None se il documento non ha questa sezione.
+    """
+    match = re.search(r"^##\s+Fonti ufficiali\s*$", text, re.MULTILINE)
+    if not match:
+        return None
+
+    rest = text[match.end() :]
+    next_heading = re.search(r"^#{1,6}\s+", rest, re.MULTILINE)
+    section = rest[: next_heading.start()] if next_heading else rest
+
+    note = re.search(r"^\*Verificato", section, re.MULTILINE)
+    if note:
+        section = section[: note.start()]
+
+    return section.strip()
+
+
+def parse_sources(text):
+    """
+    Estrae dalla sezione "## Fonti ufficiali" di un documento la lista delle
+    fonti citate, come [{"label": ..., "url": ...}, ...] — usata per le
+    citazioni con link cliccabili nella risposta finale (vedi engine.py),
+    al posto del generico "[Documento N]".
+
+    I bullet ("- ...") possono essere spezzati su più righe (continuazione
+    indentata, senza "- " iniziale): vengono prima ricomposti su una riga
+    sola. Per ogni bullet:
+    - formato pulito "Label: URL" (il caso più comune nei documenti) -> usa
+      la label esplicita;
+    - una o più URL citate "a passaggio" nel testo, senza una label
+      dedicata (es. "verificare su https://... e https://...") -> una fonte
+      per URL, con label dedotta dal dominio (DOMAIN_LABELS);
+    - nessuna URL (es. un riferimento normativo) -> la fonte viene comunque
+      inclusa con url=None, così il modello può citarla a parole invece di
+      inventare un link.
+    """
+    section = extract_sources_section(text)
+    if not section:
+        return []
+
+    bullets = []
+    for line in section.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        if line.startswith("- "):
+            bullets.append(line[2:].strip())
+        elif bullets:
+            bullets[-1] += " " + line
+
+    sources = []
+    for bullet in bullets:
+        urls = [u.rstrip(").,;") for u in URL_RE.findall(bullet)]
+
+        if not urls:
+            sources.append({"label": bullet.rstrip(":").strip(), "url": None})
+            continue
+
+        clean_label = re.match(r"^(.*?):\s*" + re.escape(urls[0]) + r"\s*$", bullet)
+        if len(urls) == 1 and clean_label:
+            sources.append({"label": clean_label.group(1).strip(), "url": urls[0]})
+        else:
+            # Formato prosa con una o più URL senza label dedicata: una
+            # fonte per URL, con label dedotta dal dominio.
+            for url in urls:
+                sources.append({"label": _domain_label(url), "url": url})
+
+    return sources
 
 
 def build_chunks(title, content, max_chars=config.CHUNK_MAX_CHARS):
@@ -178,12 +279,20 @@ def ingest_category(category, collection, openai_client, today):
 
         embeddings = embed_chunks(chunks, openai_client)
 
+        # Le fonti ufficiali sono definite a livello di documento (sezione
+        # "## Fonti ufficiali"), non per singolo chunk: si applicano quindi
+        # a ogni chunk dello stesso file. ChromaDB accetta solo valori
+        # scalari nei metadata, quindi la lista viene serializzata in JSON
+        # (vedi engine.py per il parsing lato lettura).
+        sources_json = json.dumps(parse_sources(text), ensure_ascii=False)
+
         ids = [f"{category}__{file_path.stem}__{i}" for i in range(len(chunks))]
         metadatas = [
             {
                 "categoria": category,
                 "fonte": file_path.name,
                 "data_ingestion": today,
+                "fonti_ufficiali": sources_json,
             }
             for _ in chunks
         ]

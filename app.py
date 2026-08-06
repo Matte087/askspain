@@ -116,7 +116,14 @@ if question and not limit_reached:
         if result["category"]:
             caption_parts.append(f"Categoria: {result['category']}")
         if result["sources"]:
-            caption_parts.append("Fonti: " + ", ".join(result["sources"]))
+            # st.caption renderizza Markdown: i link restano cliccabili
+            # anche nel riepilogo fonti, oltre che nelle citazioni inline
+            # generate dal modello nel corpo della risposta.
+            links = [
+                f"[{s['label']}]({s['url']})" if s["url"] else s["label"]
+                for s in result["sources"]
+            ]
+            caption_parts.append("Fonti: " + " · ".join(links))
         if caption_parts:
             st.caption(" · ".join(caption_parts))
 
