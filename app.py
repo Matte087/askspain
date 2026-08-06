@@ -31,6 +31,22 @@ import ingest
 # costo di un abuso involontario o di un bot.
 MAX_QUESTIONS_PER_SESSION = 10
 
+
+def format_source_link(source):
+    """
+    Formatta una fonte per il riepilogo "Fonti:" sotto la risposta.
+
+    Tollerante a forme diverse da {"label": ..., "url": ...} (dict senza
+    "url", o una semplice stringa) invece di assumere la forma esatta
+    prodotta da engine.unique_sources: un riepilogo malformato non deve mai
+    far crashare l'intera risposta già generata.
+    """
+    if not isinstance(source, dict):
+        return str(source)
+    url = source.get("url")
+    label = source.get("label") or "fonte"
+    return f"[{label}]({url})" if url else label
+
 st.set_page_config(page_title="AskSpain", page_icon="🇪🇸")
 
 st.title("🇪🇸 AskSpain")
@@ -119,10 +135,14 @@ if question and not limit_reached:
             # st.caption renderizza Markdown: i link restano cliccabili
             # anche nel riepilogo fonti, oltre che nelle citazioni inline
             # generate dal modello nel corpo della risposta.
-            links = [
-                f"[{s['label']}]({s['url']})" if s["url"] else s["label"]
-                for s in result["sources"]
-            ]
+            #
+            # Ogni fonte è normalizzata in engine.unique_sources a un dict
+            # {"label", "url"}, ma qui restiamo tolleranti anche a un
+            # formato inatteso (es. una stringa "categoria/fonte.md", come
+            # nella versione precedente alle citazioni con link cliccabili)
+            # invece di far crashare l'intera risposta per un riepilogo
+            # secondario.
+            links = [format_source_link(s) for s in result["sources"]]
             caption_parts.append("Fonti: " + " · ".join(links))
         if caption_parts:
             st.caption(" · ".join(caption_parts))

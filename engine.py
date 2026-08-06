@@ -130,11 +130,27 @@ def parse_document_sources(metadata):
     chunk (salvata come JSON da ingest.py — vedi ingest.parse_sources).
     Ritorna [] se il campo manca o non è valido (es. chroma_db/ generato
     prima di questa modifica: fallback silenzioso, non un errore fatale).
+
+    Ogni elemento ritornato è garantito un dict con le chiavi "label" e
+    "url" (anche se il JSON originale ne ha una malformata o mancante):
+    unique_sources/format_sources_for_prompt si aspettano questa forma, e
+    senza questa normalizzazione un dato non allineato allo schema atteso
+    (es. una voce senza "url") causerebbe un KeyError/TypeError più a valle
+    invece di essere semplicemente ignorato o corretto qui.
     """
     try:
-        return json.loads(metadata.get("fonti_ufficiali", "[]"))
+        raw = json.loads(metadata.get("fonti_ufficiali", "[]"))
     except (TypeError, ValueError):
         return []
+
+    if not isinstance(raw, list):
+        return []
+
+    return [
+        {"label": item.get("label") or "fonte", "url": item.get("url") or None}
+        for item in raw
+        if isinstance(item, dict)
+    ]
 
 
 def format_sources_for_prompt(sources):

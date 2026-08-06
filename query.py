@@ -19,8 +19,18 @@ import engine
 
 
 def format_source(source):
-    """Formatta una fonte {"label": ..., "url": ...} per l'output testuale della CLI."""
-    return f"- {source['label']}: {source['url']}" if source["url"] else f"- {source['label']}"
+    """
+    Formatta una fonte per l'output testuale della CLI.
+
+    Tollerante a forme diverse da {"label": ..., "url": ...} (dict senza
+    "url", o una semplice stringa) invece di assumere la forma esatta
+    prodotta da engine.unique_sources — vedi la stessa logica in app.py.
+    """
+    if not isinstance(source, dict):
+        return f"- {source}"
+    url = source.get("url")
+    label = source.get("label") or "fonte"
+    return f"- {label}: {url}" if url else f"- {label}"
 
 
 def print_result(result):
