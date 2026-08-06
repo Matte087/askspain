@@ -73,3 +73,13 @@ RRF_K = 60                 # costante standard per la Reciprocal Rank Fusion
 
 # --- API key ---
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
+
+# Codice di sblocco "pro" (opzionale): se impostato, l'interfaccia web
+# (app.py) mostra un campo per inserirlo e, se corretto, bypassa
+# MAX_QUESTIONS_PER_SESSION solo per quella sessione — non un vero sistema
+# di autenticazione, solo un modo per l'autore di usare la demo pubblica
+# senza il limite pensato per gli utenti anonimi. None (nessuna variabile
+# impostata) disattiva lo sblocco: il campo resta visibile ma non sblocca
+# mai nulla, così il comportamento di default per un deploy senza questo
+# secret configurato resta quello di prima.
+PRO_ACCESS_CODE = os.getenv("PRO_ACCESS_CODE") or None

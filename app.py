@@ -17,6 +17,8 @@ partire dai documenti verificati in data/, invece di richiedere all'utente
 di lanciare ingest.py a mano prima di poter usare la demo.
 """
 
+import hmac
+
 import streamlit as st
 
 import config
@@ -46,6 +48,7 @@ def format_source_link(source):
     url = source.get("url")
     label = source.get("label") or "fonte"
     return f"[{label}]({url})" if url else label
+
 
 st.set_page_config(page_title="AskSpain", page_icon="🇪🇸")
 
@@ -92,12 +95,44 @@ if "history" not in st.session_state:
     st.session_state.history = []  # lista di tuple (role, content), stesso formato di engine.py
 if "question_count" not in st.session_state:
     st.session_state.question_count = 0
+if "pro_unlocked" not in st.session_state:
+    st.session_state.pro_unlocked = False
+
+# Sblocco "pro": un campo nascosto in un expander chiuso di default nella
+# sidebar (non nel flusso principale, per non essere invadente per un
+# utente pubblico che non lo usa) per bypassare MAX_QUESTIONS_PER_SESSION
+# solo per questa sessione — non un vero sistema di autenticazione, solo un
+# modo per l'autore di usare la demo pubblica senza il limite pensato per
+# gli utenti anonimi. Il confronto usa hmac.compare_digest invece di "=="
+# per evitare timing attack sul codice segreto. Se PRO_ACCESS_CODE non è
+# configurato (None), il campo resta visibile ma non sblocca mai nulla.
+with st.sidebar.expander("🔓 Accesso pro"):
+    pro_code_input = st.text_input(
+        "Codice di accesso",
+        type="password",
+        label_visibility="collapsed",
+        placeholder="Codice di accesso",
+    )
+    if (
+        pro_code_input
+        and config.PRO_ACCESS_CODE
+        and hmac.compare_digest(pro_code_input, config.PRO_ACCESS_CODE)
+    ):
+        st.session_state.pro_unlocked = True
+
+    if st.session_state.pro_unlocked:
+        st.success("Accesso pro attivo: nessun limite di domande per questa sessione.")
+    elif pro_code_input:
+        st.error("Codice non valido.")
 
 for role, content in st.session_state.history:
     with st.chat_message(role):
         st.markdown(content)
 
-limit_reached = st.session_state.question_count >= MAX_QUESTIONS_PER_SESSION
+limit_reached = (
+    not st.session_state.pro_unlocked
+    and st.session_state.question_count >= MAX_QUESTIONS_PER_SESSION
+)
 
 if limit_reached:
     st.warning(
@@ -105,6 +140,8 @@ if limit_reached:
         "sessione (demo pubblica, il limite serve a contenere i costi delle API). "
         "Ricarica la pagina per iniziare una nuova sessione."
     )
+elif st.session_state.pro_unlocked:
+    st.caption(f"Domande in questa sessione: {st.session_state.question_count} (illimitato)")
 else:
     st.caption(
         f"Domande in questa sessione: {st.session_state.question_count}/{MAX_QUESTIONS_PER_SESSION}"
@@ -151,5 +188,5 @@ if question and not limit_reached:
     st.session_state.history.append(("assistant", result["answer"]))
     st.session_state.question_count += 1
 
-    if st.session_state.question_count >= MAX_QUESTIONS_PER_SESSION:
+    if not st.session_state.pro_unlocked and st.session_state.question_count >= MAX_QUESTIONS_PER_SESSION:
         st.rerun()  # forza subito lo stato "limite raggiunto", invece di aspettare il prossimo input
